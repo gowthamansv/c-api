@@ -38,26 +38,28 @@ public class LoginEndpoint
     {
         using var connection = _dbConnectionFactory.CreateConnection();
 
-        // 1. Find the user by email.
-        const string sql = """
-            SELECT
-                Id,
-                FirstName,
-                LastName,
-                Email,
-                PhoneNumber,
-                PasswordHash,
-                IsActive
-            FROM Users
-            WHERE Email = @Login;
-            """;
+        // 1. Find user by email or phone number.
+const string sql = """
+    SELECT
+        Id,
+        FirstName,
+        LastName,
+        Email,
+        PhoneNumber,
+        PasswordHash,
+        IsActive
+    FROM Users
+    WHERE
+        LOWER(TRIM(Email)) = LOWER(TRIM(@Login))
+        OR PhoneNumber = @Login;
+    """;
 
-        var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
-            sql,
-            new
-            {
-                req.Login
-            });
+var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
+    sql,
+    new
+    {
+        req.Login
+    });
 
         // 2. Don't reveal whether the email exists.
         if (user is null)
