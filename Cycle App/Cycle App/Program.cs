@@ -1,8 +1,10 @@
 
 using System.Text;
+using System.Threading.RateLimiting;
 using Cycle_App.Data;
 using Cycle_App.Services.WhatsApp;
 using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.Email;
 using FastEndpoints;
 using FastEndpoints.Swagger;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -24,6 +26,34 @@ builder.Services.AddScoped<IPasswordHasher, Argon2PasswordHasher>();
 builder.Services.AddScoped<IAccountActivationService, AccountActivationService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
+builder.Services.AddScoped<IEmailService, EmailService>();
+
+// Frontend & Email Settings
+builder.Services.Configure<FrontendSettings>(
+    builder.Configuration.GetSection("Frontend"));
+builder.Services.Configure<EmailSettings>(
+    builder.Configuration.GetSection("Email"));
+
+// Rate Limiting for password reset endpoints
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("PasswordResetPolicy", httpContext =>
+    {
+        var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = $"{httpContext.Request.Path}:{remoteIp}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
 
 
 // JWT Settings
@@ -108,6 +138,7 @@ var app = builder.Build();
 
 // Middleware
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
