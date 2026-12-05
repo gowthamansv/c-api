@@ -52,6 +52,9 @@ public class EmailService : IEmailService
         var socketOptions = ResolveSocketOptions(_settings.UseSsl, _settings.Port);
 
         using var client = new SmtpClient();
+        // Skip the revocation-status check only.
+// Certificate chain and hostname validation remain enabled.
+client.CheckCertificateRevocation = false;
         try
         {
             await client.ConnectAsync(_settings.Host, _settings.Port, socketOptions, ct);
@@ -109,7 +112,7 @@ public class EmailService : IEmailService
                   </a>
                 </p>
                 <p>If the button above does not work, copy and paste the following link into your browser:</p>
-<p>Contact Service Center</p>
+                <p>Contact Service Center</p>
                 <p><strong>This link will expire in {expirationMinutes} minutes</strong> and can only be used once.</p>
                 <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;" />
                 <p style="font-size: 13px; color: #6b7280; margin-bottom: 0;">
