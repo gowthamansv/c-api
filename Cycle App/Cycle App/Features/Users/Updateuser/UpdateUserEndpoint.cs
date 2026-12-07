@@ -1,4 +1,5 @@
 
+using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
@@ -33,6 +34,18 @@ public class UpdateUserEndpoint
     {
         // 1. Get user ID from route
         var userId = Route<Guid>("id");
+        if (userId == Guid.Empty)
+        {
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidInputFormat,
+                "Invalid user ID.",
+                "id",
+                ErrorCodes.InvalidInputFormat,
+                "User ID must be a valid non-empty GUID.",
+                ct);
+            return;
+        }
 
         using var connection = _dbConnectionFactory.CreateConnection();
 
@@ -90,7 +103,14 @@ public class UpdateUserEndpoint
             {
                 await transaction.RollbackAsync(ct);
 
-                await Send.NotFoundAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status404NotFound,
+                    ErrorCodes.UserNotFound,
+                    "User not found.",
+                    "id",
+                    ErrorCodes.UserNotFound,
+                    "User not found.",
+                    ct);
                 return;
             }
 

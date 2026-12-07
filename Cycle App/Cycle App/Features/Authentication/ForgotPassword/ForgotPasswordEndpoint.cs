@@ -1,3 +1,4 @@
+using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using CycleMaintenance.Services.Email;
@@ -46,8 +47,11 @@ public class ForgotPasswordEndpoint
         if (string.IsNullOrWhiteSpace(_frontendSettings.BaseUrl))
         {
             _logger.LogError("Frontend:BaseUrl configuration is missing.");
-            AddError("Server", "An unexpected error occurred. Please try again later.");
-            await Send.ErrorsAsync(500, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status500InternalServerError,
+                ErrorCodes.ConfigurationError,
+                "An unexpected error occurred. Please try again later.",
+                ct: ct);
             return;
         }
 
@@ -159,8 +163,8 @@ public class ForgotPasswordEndpoint
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to process forgot-password database operation.");
-            AddError("Server", "An unexpected error occurred. Please try again later.");
-            await Send.ErrorsAsync(500, ct);
+            var (statusCode, code, message, details) = DatabaseExceptionMapper.Map(ex);
+            await this.SendErrorAsync(statusCode, code, message, details, ct);
             return;
         }
 
@@ -179,8 +183,11 @@ public class ForgotPasswordEndpoint
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to send password reset email for user {UserId}.", user.Id);
-            AddError("Server", "Unable to send password reset email at this time. Please try again later.");
-            await Send.ErrorsAsync(500, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status500InternalServerError,
+                ErrorCodes.EmailDeliveryFailed,
+                "Unable to send password reset email at this time. Please try again later.",
+                ct: ct);
             return;
         }
 

@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -64,16 +65,22 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
         // 2. Don't reveal whether the email exists.
         if (user is null)
         {
-            AddError("Login", "Invalid login credentials.");
-            await Send.ErrorsAsync(401, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status401Unauthorized,
+                ErrorCodes.InvalidCredentials,
+                "Invalid login credentials.",
+                ct: ct);
             return;
         }
 
         // 3. Check whether the account has been activated.
         if (!user.IsActive)
         {
-            AddError("Login", "Invalid login credentials.");
-            await Send.ErrorsAsync(401, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status401Unauthorized,
+                ErrorCodes.InvalidCredentials,
+                "Invalid login credentials.",
+                ct: ct);
             return;
         }
 
@@ -83,8 +90,11 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
                 req.Password,
                 user.PasswordHash))
         {
-            AddError("Login", "Invalid login credentials.");
-            await Send.ErrorsAsync(401, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status401Unauthorized,
+                ErrorCodes.InvalidCredentials,
+                "Invalid login credentials.",
+                ct: ct);
             return;
         }
 

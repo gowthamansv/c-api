@@ -1,3 +1,4 @@
+using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
@@ -36,8 +37,14 @@ public class ResetPasswordEndpoint
     {
         if (!PasswordResetTokenHelper.TryComputeTokenHash(req.Token, out var tokenHash))
         {
-            AddError("Token", "Invalid password reset token.");
-            await Send.ErrorsAsync(400, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidToken,
+                "Invalid password reset token.",
+                "token",
+                ErrorCodes.InvalidToken,
+                "Invalid password reset token.",
+                ct);
             return;
         }
 
@@ -79,16 +86,28 @@ public class ResetPasswordEndpoint
                 if (tokenRecord is null)
                 {
                     await transaction.RollbackAsync(ct);
-                    AddError("Token", "Invalid password reset token.");
-                    await Send.ErrorsAsync(400, ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status400BadRequest,
+                        ErrorCodes.InvalidToken,
+                        "Invalid password reset token.",
+                        "token",
+                        ErrorCodes.InvalidToken,
+                        "Invalid password reset token.",
+                        ct);
                     return;
                 }
 
                 if (tokenRecord.UsedAt.HasValue)
                 {
                     await transaction.RollbackAsync(ct);
-                    AddError("Token", "This password reset token has already been used.");
-                    await Send.ErrorsAsync(400, ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status400BadRequest,
+                        ErrorCodes.TokenAlreadyUsed,
+                        "This password reset token has already been used.",
+                        "token",
+                        ErrorCodes.TokenAlreadyUsed,
+                        "This password reset token has already been used.",
+                        ct);
                     return;
                 }
 
@@ -96,8 +115,14 @@ public class ResetPasswordEndpoint
                 if (tokenRecord.ExpiresAt <= nowUtc)
                 {
                     await transaction.RollbackAsync(ct);
-                    AddError("Token", "This password reset token has expired.");
-                    await Send.ErrorsAsync(400, ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status400BadRequest,
+                        ErrorCodes.TokenExpired,
+                        "This password reset token has expired.",
+                        "token",
+                        ErrorCodes.TokenExpired,
+                        "This password reset token has expired.",
+                        ct);
                     return;
                 }
 
@@ -125,8 +150,14 @@ public class ResetPasswordEndpoint
                 if (usersUpdated != 1)
                 {
                     await transaction.RollbackAsync(ct);
-                    AddError("Token", "Invalid password reset token.");
-                    await Send.ErrorsAsync(400, ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status400BadRequest,
+                        ErrorCodes.InvalidToken,
+                        "Invalid password reset token.",
+                        "token",
+                        ErrorCodes.InvalidToken,
+                        "Invalid password reset token.",
+                        ct);
                     return;
                 }
 
@@ -149,8 +180,14 @@ public class ResetPasswordEndpoint
                 if (tokensUpdated != 1)
                 {
                     await transaction.RollbackAsync(ct);
-                    AddError("Token", "This password reset token has already been used.");
-                    await Send.ErrorsAsync(400, ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status400BadRequest,
+                        ErrorCodes.TokenAlreadyUsed,
+                        "This password reset token has already been used.",
+                        "token",
+                        ErrorCodes.TokenAlreadyUsed,
+                        "This password reset token has already been used.",
+                        ct);
                     return;
                 }
 
@@ -165,8 +202,8 @@ public class ResetPasswordEndpoint
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to reset password.");
-            AddError("Server", "An unexpected error occurred. Please try again later.");
-            await Send.ErrorsAsync(500, ct);
+            var (statusCode, code, message, details) = DatabaseExceptionMapper.Map(ex);
+            await this.SendErrorAsync(statusCode, code, message, details, ct);
             return;
         }
 

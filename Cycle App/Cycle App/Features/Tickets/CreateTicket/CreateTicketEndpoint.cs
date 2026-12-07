@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -55,11 +56,14 @@ public class CreateTicketEndpoint
 
         if (!cycleBelongsToCustomer)
         {
-            AddError(
-                "CycleId",
-                "The selected cycle does not belong to the selected customer.");
-
-            await Send.ErrorsAsync(400, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidReference,
+                "The selected cycle does not belong to the selected customer.",
+                "cycleId",
+                ErrorCodes.InvalidReference,
+                "The selected cycle does not belong to the selected customer.",
+                ct);
             return;
         }
 

@@ -1,6 +1,7 @@
 
 using System.Text;
 using System.Threading.RateLimiting;
+using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using Cycle_App.Services.WhatsApp;
 using CycleMaintenance.Services.Authentication;
@@ -38,6 +39,23 @@ builder.Services.Configure<EmailSettings>(
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                Math.Ceiling(retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var error = ApiErrorFactory.Create(
+            context.HttpContext,
+            StatusCodes.Status429TooManyRequests,
+            ErrorCodes.RateLimitExceeded,
+            "Too many requests. Please try again later.");
+
+        await ApiErrorFactory.WriteAsync(context.HttpContext, error, cancellationToken);
+    };
+
     options.AddPolicy("PasswordResetPolicy", httpContext =>
     {
         var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -107,6 +125,57 @@ builder.Services
 
                 ValidateIssuerSigningKey = true
             };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+
+                var hasAuthHeader = !string.IsNullOrWhiteSpace(
+                    context.Request.Headers.Authorization);
+
+                var (code, message) = context.AuthenticateFailure switch
+                {
+                    SecurityTokenExpiredException => (
+                        ErrorCodes.SessionExpired,
+                        "Your session has expired. Please log in again."),
+                    not null => (
+                        ErrorCodes.InvalidToken,
+                        "Invalid authentication token."),
+                    _ when !hasAuthHeader => (
+                        ErrorCodes.TokenMissing,
+                        "Authentication token is missing."),
+                    _ => (
+                        ErrorCodes.Unauthorized,
+                        "Authentication is required to access this resource.")
+                };
+
+                var error = ApiErrorFactory.Create(
+                    context.HttpContext,
+                    StatusCodes.Status401Unauthorized,
+                    code,
+                    message);
+
+                await ApiErrorFactory.WriteAsync(
+                    context.HttpContext,
+                    error,
+                    context.HttpContext.RequestAborted);
+            },
+            OnForbidden = async context =>
+            {
+                var error = ApiErrorFactory.Create(
+                    context.HttpContext,
+                    StatusCodes.Status403Forbidden,
+                    ErrorCodes.Forbidden,
+                    "You do not have permission to access this resource.");
+
+                await ApiErrorFactory.WriteAsync(
+                    context.HttpContext,
+                    error,
+                    context.HttpContext.RequestAborted);
+            }
+        };
     });
 
 
@@ -138,11 +207,46 @@ var app = builder.Build();
 
 // Middleware
 app.UseCors("Frontend");
+app.UseMiddleware<GlobalExceptionMiddleware>();
+app.UseStatusCodePages(async statusCodeContext =>
+{
+    var httpContext = statusCodeContext.HttpContext;
+    if (httpContext.Response.HasStarted)
+    {
+        return;
+    }
+
+    var statusCode = httpContext.Response.StatusCode;
+    if (statusCode < 400)
+    {
+        return;
+    }
+
+    var (code, message) = statusCode switch
+    {
+        StatusCodes.Status400BadRequest => (ErrorCodes.BadRequest, "The request could not be processed."),
+        StatusCodes.Status401Unauthorized => (ErrorCodes.Unauthorized, "Authentication is required to access this resource."),
+        StatusCodes.Status403Forbidden => (ErrorCodes.Forbidden, "You do not have permission to access this resource."),
+        StatusCodes.Status404NotFound => (ErrorCodes.RouteNotFound, "The requested endpoint or resource was not found."),
+        StatusCodes.Status405MethodNotAllowed => (ErrorCodes.MethodNotAllowed, "The HTTP method is not allowed for this endpoint."),
+        StatusCodes.Status409Conflict => (ErrorCodes.Conflict, "The request conflicts with the current state of the resource."),
+        StatusCodes.Status429TooManyRequests => (ErrorCodes.RateLimitExceeded, "Too many requests. Please try again later."),
+        _ when statusCode >= 500 => (ErrorCodes.InternalServerError, "An unexpected error occurred. Please try again later."),
+        _ => (ErrorCodes.BadRequest, "The request failed.")
+    };
+
+    var error = ApiErrorFactory.Create(httpContext, statusCode, code, message);
+    await ApiErrorFactory.WriteAsync(httpContext, error, httpContext.RequestAborted);
+});
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.UseFastEndpoints();
+app.UseFastEndpoints(c =>
+{
+    c.Errors.ResponseBuilder = (failures, ctx, statusCode) =>
+        ApiErrorFactory.FromValidationFailures(ctx, failures, statusCode);
+});
 app.UseSwaggerGen();
 
 app.Run();
